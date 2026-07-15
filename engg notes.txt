@@ -1,0 +1,12 @@
+Topic: Node.js
+JavaScript runtime that allows JavaScript to run outside the browser.
+
+Topic: npm
+Default package manager for Node.js.
+Used to install and manage project dependencies.
+
+Topic: npx
+Runs a package without permanently installing it globally.
+
+Topic: Next.js
+A React framework used to build modern full-stack web applications with routing, performance optimizations, and production-ready features.
