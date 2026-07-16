@@ -1,23 +1,35 @@
-// Custom Hook: useAuth
-// Ready to fetch and stream Supabase Auth sessions
-
-import { useState, useEffect } from 'react';
-import { User } from '@/types';
+import { useAuthContext } from '@/contexts/AuthContext';
 
 export const useAuth = () => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // Tomorrow: Connect with supabase.auth.onAuthStateChange
-    setLoading(false);
-  }, []);
+  const {
+    user,
+    session,
+    loading,
+    error,
+    message,
+    signIn,
+    signUp,
+    signOut,
+    forgotPassword,
+    resetPassword,
+    clearMessages,
+  } = useAuthContext();
 
   return {
     user,
+    session,
     loading,
+    error,
+    message,
     isAuthenticated: !!user,
+    signIn,
+    signUp,
+    signOut,
+    forgotPassword,
+    resetPassword,
+    clearMessages,
   };
 };
 
 export default useAuth;
+

@@ -2,13 +2,23 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Sparkles, Menu, X } from 'lucide-react';
 import { NAV_LINKS } from '@/constants';
 import Button from '../ui/Button';
+import { useAuth } from '@/hooks/useAuth';
 
 export const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const { isAuthenticated, signOut } = useAuth();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    setIsOpen(false);
+    await signOut();
+    router.push('/');
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -45,35 +55,54 @@ export const Navbar = () => {
 
           {/* Desktop Navigation Links */}
           <div className="hidden md:flex items-center gap-8">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                className="relative text-sm text-zinc-400 hover:text-zinc-200 font-medium transition-colors duration-200 flex items-center gap-2 group/link"
-              >
-                {link.label}
-                {link.badge && (
-                  <span className="px-2 py-0.5 text-[10px] tracking-wide font-semibold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 rounded-full">
-                    {link.badge}
-                  </span>
-                )}
-                <span className="absolute bottom-[-4px] left-0 w-0 h-[1.5px] bg-indigo-500 transition-all duration-300 group-hover/link:w-full" />
-              </a>
-            ))}
+            {NAV_LINKS.map((link) => {
+              // Ensure hash links point back to landing page when on other pages
+              const href = link.href.startsWith('#') ? `/${link.href}` : link.href;
+              return (
+                <a
+                  key={link.label}
+                  href={href}
+                  className="relative text-sm text-zinc-400 hover:text-zinc-200 font-medium transition-colors duration-200 flex items-center gap-2 group/link"
+                >
+                  {link.label}
+                  {link.badge && (
+                    <span className="px-2 py-0.5 text-[10px] tracking-wide font-semibold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 rounded-full">
+                      {link.badge}
+                    </span>
+                  )}
+                  <span className="absolute bottom-[-4px] left-0 w-0 h-[1.5px] bg-indigo-500 transition-all duration-300 group-hover/link:w-full" />
+                </a>
+              );
+            })}
           </div>
 
           {/* Desktop Action Buttons */}
           <div className="hidden md:flex items-center gap-3">
-            <Link href="/workspace">
-              <Button variant="secondary" size="sm">
-                Log In
-              </Button>
-            </Link>
-            <Link href="/workspace">
-              <Button variant="primary" size="sm">
-                Get Started
-              </Button>
-            </Link>
+            {isAuthenticated ? (
+              <>
+                <Link href="/dashboard">
+                  <Button variant="secondary" size="sm">
+                    Dashboard
+                  </Button>
+                </Link>
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
+                  Log Out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link href="/login">
+                  <Button variant="secondary" size="sm">
+                    Log In
+                  </Button>
+                </Link>
+                <Link href="/signup">
+                  <Button variant="primary" size="sm">
+                    Sign Up
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Mobile Menu Toggle Button */}
@@ -92,32 +121,50 @@ export const Navbar = () => {
       {isOpen && (
         <div className="md:hidden animate-in fade-in slide-in-from-top duration-200">
           <div className="px-2 pt-2 pb-6 space-y-1 sm:px-3 bg-black border-b border-zinc-900 shadow-xl">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                onClick={() => setIsOpen(false)}
-                className="flex items-center justify-between px-3 py-3 rounded-md text-base font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all duration-200"
-              >
-                <span>{link.label}</span>
-                {link.badge && (
-                  <span className="px-2.5 py-0.5 text-[10px] tracking-wide font-semibold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 rounded-full">
-                    {link.badge}
-                  </span>
-                )}
-              </a>
-            ))}
+            {NAV_LINKS.map((link) => {
+              const href = link.href.startsWith('#') ? `/${link.href}` : link.href;
+              return (
+                <a
+                  key={link.label}
+                  href={href}
+                  onClick={() => setIsOpen(false)}
+                  className="flex items-center justify-between px-3 py-3 rounded-md text-base font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all duration-200"
+                >
+                  <span>{link.label}</span>
+                  {link.badge && (
+                    <span className="px-2.5 py-0.5 text-[10px] tracking-wide font-semibold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 rounded-full">
+                      {link.badge}
+                    </span>
+                  )}
+                </a>
+              );
+            })}
             <div className="pt-4 pb-2 px-3 flex flex-col gap-3">
-              <Link href="/workspace" className="w-full">
-                <Button variant="secondary" size="md" className="w-full">
-                  Log In
-                </Button>
-              </Link>
-              <Link href="/workspace" className="w-full">
-                <Button variant="primary" size="md" className="w-full">
-                  Get Started
-                </Button>
-              </Link>
+              {isAuthenticated ? (
+                <>
+                  <Link href="/dashboard" className="w-full" onClick={() => setIsOpen(false)}>
+                    <Button variant="secondary" size="md" className="w-full">
+                      Dashboard
+                    </Button>
+                  </Link>
+                  <Button variant="ghost" size="md" className="w-full text-left" onClick={handleLogout}>
+                    Log Out
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Link href="/login" className="w-full" onClick={() => setIsOpen(false)}>
+                    <Button variant="secondary" size="md" className="w-full">
+                      Log In
+                    </Button>
+                  </Link>
+                  <Link href="/signup" className="w-full" onClick={() => setIsOpen(false)}>
+                    <Button variant="primary" size="md" className="w-full">
+                      Sign Up
+                    </Button>
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -18,8 +18,17 @@ import {
 import { MODELS } from '@/constants';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import ProtectedRoute from '@/components/auth/ProtectedRoute';
 
 export default function WorkspacePage() {
+  return (
+    <ProtectedRoute>
+      <WorkspacePageContent />
+    </ProtectedRoute>
+  );
+}
+
+function WorkspacePageContent() {
   const [selectedModel, setSelectedModel] = useState('gemini-flash');
   const [showModelDropdown, setShowModelDropdown] = useState(false);
 
@@ -136,7 +145,7 @@ export default function WorkspacePage() {
             </div>
             <div className="grid grid-cols-2 gap-2 text-[10px] text-zinc-500">
               <div className="flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-zinc-800" />
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 <span>Supabase Auth</span>
               </div>
               <div className="flex items-center gap-1">
@@ -222,3 +231,4 @@ export default function WorkspacePage() {
     </div>
   );
 }
+
