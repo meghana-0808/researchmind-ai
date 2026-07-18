@@ -8,11 +8,11 @@ export interface User {
 
 export interface Project {
   id: string;
-  userId: string;
-  name: string;
+  user_id: string;
+  title: string;
   description?: string;
-  createdAt: string;
-  updatedAt: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Paper {
