@@ -47,3 +47,15 @@ export interface Citation {
 }
 
 export type LLMModel = 'gemini-flash' | 'gemini-pro' | 'claude-sonnet' | 'gpt-4o';
+
+export interface Document {
+  id: string;
+  project_id: string;
+  user_id: string;
+  title: string;
+  original_filename: string;
+  storage_path: string;
+  file_size: number;
+  mime_type: string;
+  uploaded_at: string;
+}

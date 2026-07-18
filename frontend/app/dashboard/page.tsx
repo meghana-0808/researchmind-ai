@@ -313,7 +313,7 @@ function DashboardContent() {
                     >
                       <div className="space-y-3">
                         <div className="flex items-start justify-between gap-4">
-                          <Link href={`/workspace?project=${project.id}`} className="block hover:underline">
+                          <Link href={`/workspace/${project.id}`} className="block hover:underline">
                             <h3 className="text-sm font-semibold text-white group-hover/card:text-indigo-400 transition-colors line-clamp-1">
                               📁 {project.title}
                             </h3>
