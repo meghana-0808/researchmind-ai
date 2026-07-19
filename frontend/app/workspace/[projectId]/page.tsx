@@ -31,6 +31,10 @@ import { documentService } from '@/lib/documentService';
 import { Project, Document } from '@/types';
 import PDFViewer from '@/components/workspace/PDFViewer';
 import PDFError from '@/components/workspace/PDFError';
+import { extractTextFromPdf } from '@/lib/processing/pdfExtractor';
+import { cleanPages } from '@/lib/processing/textCleaner';
+import { generateChunks } from '@/lib/processing/chunkGenerator';
+import { insertDocumentChunks } from '@/lib/processing/chunkRepository';
 
 // Subcomponent: Document Delete Confirmation Modal
 interface ConfirmDocDeleteModalProps {
@@ -165,6 +169,7 @@ function WorkspaceContent() {
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
+  const [processingStep, setProcessingStep] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Deletion Modal
@@ -282,35 +287,85 @@ function WorkspaceContent() {
     if (!selectedFile || !user?.id || !projectId) return;
 
     setIsUploading(true);
-    setUploadProgress(10); // Start with visual mock progress
+    setProcessingStep('Uploading');
+    setUploadProgress(10);
+
+    let createdDoc: Document | null = null;
+
     try {
-      const doc = await documentService.uploadDocument(
+      // 1. Upload file and insert metadata
+      createdDoc = await documentService.uploadDocument(
         projectId,
         user.id,
         selectedFile,
         uploadTitle,
         (progress) => {
-          // Cap progress updates to 90% until db insert finishes
-          setUploadProgress(Math.min(90, Math.max(10, progress)));
+          // Scale upload progress from 10% to 40%
+          const scaled = 10 + (progress * 30) / 100;
+          setUploadProgress(Math.round(scaled));
         }
       );
-      
+
+      // 2. Extract Text
+      setProcessingStep('Extracting Text');
+      setUploadProgress(40);
+      const extractedPages = await extractTextFromPdf(selectedFile, (current, total) => {
+        const pct = 40 + Math.round((current / total) * 30);
+        setUploadProgress(pct);
+      });
+
+      // 3. Clean Text
+      setProcessingStep('Cleaning Text');
+      setUploadProgress(73);
+      const cleanedPages = cleanPages(extractedPages);
+      setUploadProgress(80);
+
+      // 4. Generate Chunks
+      setProcessingStep('Generating Chunks');
+      setUploadProgress(83);
+      const chunks = generateChunks(cleanedPages);
+      setUploadProgress(90);
+
+      // 5. Save Chunks
+      setProcessingStep('Saving Chunks');
+      setUploadProgress(93);
+      await insertDocumentChunks(createdDoc.id, chunks);
+      setUploadProgress(98);
+
+      // 6. Completed
+      setProcessingStep('Completed');
       setUploadProgress(100);
-      setDocuments(prev => [doc, ...prev]);
-      toast.success('Paper uploaded and indexed successfully!');
+
+      // Wait briefly for user visual feedback before finishing
+      await new Promise((resolve) => setTimeout(resolve, 600));
+
+      setDocuments(prev => [createdDoc!, ...prev]);
+      toast.success('Paper uploaded and processed successfully!');
       
       // Auto-load in viewer on successful upload
-      handleSelectDocument(doc);
+      handleSelectDocument(createdDoc);
 
       // Reset upload state
       setSelectedFile(null);
       setUploadTitle('');
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err: any) {
-      toast.error(err.message || 'Failed to upload PDF.');
+      console.error('Error during document processing pipeline:', err);
+      
+      // Rollback: if document was successfully inserted, clean up database and storage
+      if (createdDoc) {
+        try {
+          await documentService.deleteDocument(createdDoc.id, createdDoc.storage_path, user.id);
+        } catch (cleanupErr) {
+          console.error('Failed to clean up uploaded document after pipeline error:', cleanupErr);
+        }
+      }
+      
+      toast.error(err.message || 'Failed to process PDF.');
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
+      setProcessingStep(null);
     }
   };
 
@@ -457,7 +512,7 @@ function WorkspaceContent() {
           {isUploading && uploadProgress > 0 && (
             <div className="space-y-1.5">
               <div className="flex justify-between text-[9px] font-semibold text-zinc-500 uppercase">
-                <span>Uploading File</span>
+                <span>{processingStep || 'Processing File'}</span>
                 <span>{uploadProgress}%</span>
               </div>
               <div className="h-1 bg-zinc-900 rounded-full overflow-hidden">
@@ -491,7 +546,7 @@ function WorkspaceContent() {
               fullWidth
               disabled={isUploading || !uploadTitle.trim()}
             >
-              {isUploading ? 'Uploading...' : 'Upload & Index'}
+              {isUploading ? (processingStep ? `${processingStep}...` : 'Processing...') : 'Upload & Index'}
             </Button>
           </div>
         </form>
