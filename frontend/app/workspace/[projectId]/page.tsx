@@ -17,7 +17,6 @@ import {
   Trash2,
   Calendar,
   FolderOpen,
-  Info,
   X,
   FileIcon
 } from 'lucide-react';
@@ -30,6 +29,8 @@ import { useToast } from '@/components/ui/Toast';
 import { projectService } from '@/lib/projectService';
 import { documentService } from '@/lib/documentService';
 import { Project, Document } from '@/types';
+import PDFViewer from '@/components/workspace/PDFViewer';
+import PDFError from '@/components/workspace/PDFError';
 
 // Subcomponent: Document Delete Confirmation Modal
 interface ConfirmDocDeleteModalProps {
@@ -149,6 +150,11 @@ function WorkspaceContent() {
   const [loading, setLoading] = useState(true);
   const [loadingDocs, setLoadingDocs] = useState(true);
 
+  // PDF Viewer states
+  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
+  const [selectedPdfUrl, setSelectedPdfUrl] = useState<string | null>(null);
+  const [loadingPdfUrl, setLoadingPdfUrl] = useState(false);
+
   // Model Selection Dropdown
   const [selectedModel, setSelectedModel] = useState('gemini-flash');
   const [showModelDropdown, setShowModelDropdown] = useState(false);
@@ -214,6 +220,25 @@ function WorkspaceContent() {
     }
   }, [user?.id, projectId, loadWorkspaceData]);
 
+  // Fetch signed url for selected PDF
+  const handleSelectDocument = async (doc: Document) => {
+    if (selectedDocument?.id === doc.id) {
+      return;
+    }
+    setSelectedDocument(doc);
+    setLoadingPdfUrl(true);
+    setSelectedPdfUrl(null); // Clear previous first
+    try {
+      const url = await documentService.getSignedUrl(doc.storage_path);
+      setSelectedPdfUrl(url);
+    } catch (err: any) {
+      toast.error('Failed to retrieve secure viewing link.');
+      setSelectedDocument(null);
+    } finally {
+      setLoadingPdfUrl(false);
+    }
+  };
+
   // Handle Drag & Drop / Selection validation
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -274,6 +299,9 @@ function WorkspaceContent() {
       setDocuments(prev => [doc, ...prev]);
       toast.success('Paper uploaded and indexed successfully!');
       
+      // Auto-load in viewer on successful upload
+      handleSelectDocument(doc);
+
       // Reset upload state
       setSelectedFile(null);
       setUploadTitle('');
@@ -291,6 +319,13 @@ function WorkspaceContent() {
     if (!docToDelete || !user?.id) return;
     try {
       await documentService.deleteDocument(docToDelete.id, docToDelete.storage_path, user.id);
+      
+      // Clear viewer selection if deleted doc was active
+      if (selectedDocument?.id === docToDelete.id) {
+        setSelectedDocument(null);
+        setSelectedPdfUrl(null);
+      }
+      
       setDocuments(prev => prev.filter(d => d.id !== docToDelete.id));
       toast.success('Document deleted successfully.');
     } catch (err: any) {
@@ -350,6 +385,228 @@ function WorkspaceContent() {
       </div>
     );
   }
+
+  // Shared Upload Form JSX
+  const renderUploadForm = () => (
+    <Card className="border-zinc-900 bg-zinc-950/40 p-5 space-y-4">
+      {/* Drag and Drop Container */}
+      <div
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onClick={() => !isUploading && fileInputRef.current?.click()}
+        className={`
+          border border-dashed rounded-xl p-6 text-center cursor-pointer transition-all
+          ${selectedFile 
+            ? 'border-indigo-500/40 bg-indigo-500/5' 
+            : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/10 hover:bg-zinc-900/20'
+          }
+          ${isUploading ? 'opacity-50 pointer-events-none' : ''}
+        `}
+      >
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileChange}
+          accept=".pdf"
+          className="hidden"
+          disabled={isUploading}
+        />
+
+        <UploadCloud className={`h-8 w-8 mx-auto mb-2.5 transition-colors ${selectedFile ? 'text-indigo-400' : 'text-zinc-500'}`} />
+        
+        {selectedFile ? (
+          <div className="space-y-1">
+            <span className="block text-xs font-semibold text-zinc-200 truncate max-w-[200px] mx-auto">
+              {selectedFile.name}
+            </span>
+            <span className="block text-[10px] text-zinc-555">
+              {formatFileSize(selectedFile.size)}
+            </span>
+          </div>
+        ) : (
+          <div>
+            <span className="block text-xs font-semibold text-zinc-300">
+              Select or drop PDF
+            </span>
+            <span className="block text-[9px] text-zinc-500 mt-1">
+              Accepts PDFs up to 25 MB
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Upload Title Form */}
+      {selectedFile && (
+        <form onSubmit={handleUploadSubmit} className="space-y-3.5 animate-in fade-in duration-200" onClick={(e) => e.stopPropagation()}>
+          <div className="space-y-1">
+            <label htmlFor="upload-title" className="block text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">
+              Document Title
+            </label>
+            <input
+              id="upload-title"
+              type="text"
+              required
+              disabled={isUploading}
+              value={uploadTitle}
+              onChange={(e) => setUploadTitle(e.target.value)}
+              className="w-full text-xs bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-indigo-500 transition-all"
+            />
+          </div>
+
+          {/* Progress Bar */}
+          {isUploading && uploadProgress > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-[9px] font-semibold text-zinc-500 uppercase">
+                <span>Uploading File</span>
+                <span>{uploadProgress}%</span>
+              </div>
+              <div className="h-1 bg-zinc-900 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-300 rounded-full"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              fullWidth
+              disabled={isUploading}
+              onClick={() => {
+                setSelectedFile(null);
+                setUploadTitle('');
+                if (fileInputRef.current) fileInputRef.current.value = '';
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              fullWidth
+              disabled={isUploading || !uploadTitle.trim()}
+            >
+              {isUploading ? 'Uploading...' : 'Upload & Index'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+
+  // Shared Documents List JSX
+  const renderDocumentsList = () => {
+    if (loadingDocs) {
+      return (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <Card key={i} className="border-zinc-900 bg-zinc-950/20 p-4 animate-pulse flex items-center justify-between">
+              <div className="flex items-center gap-3 w-2/3">
+                <div className="h-9 w-9 rounded bg-zinc-900" />
+                <div className="space-y-2 flex-1">
+                  <div className="h-3.5 bg-zinc-900 rounded w-3/4" />
+                  <div className="h-2.5 bg-zinc-900/60 rounded w-1/2" />
+                </div>
+              </div>
+              <div className="h-8 w-8 bg-zinc-900 rounded" />
+            </Card>
+          ))}
+        </div>
+      );
+    }
+
+    if (documents.length === 0) {
+      return (
+        <Card className="border-zinc-900 bg-zinc-950/40 p-8 flex flex-col items-center justify-center text-center min-h-[260px]" glow>
+          <div className="h-12 w-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-4">
+            <FileText className="h-6 w-6" />
+          </div>
+          <h3 className="text-sm font-semibold text-white mb-1">No research papers uploaded</h3>
+          <p className="text-xs text-zinc-500 max-w-sm mb-5 leading-relaxed">
+            Upload your reference scientific papers to this project. We will index and parse them for context-cited Q&A.
+          </p>
+          <Button 
+            type="button"
+            variant="secondary" 
+            size="sm" 
+            className="flex items-center gap-2"
+            onClick={() => !isUploading && fileInputRef.current?.click()}
+          >
+            <UploadCloud className="h-4 w-4" /> Upload First PDF
+          </Button>
+        </Card>
+      );
+    }
+
+    return (
+      <div className="space-y-2.5">
+        {documents.map((doc) => {
+          const isSelected = selectedDocument?.id === doc.id;
+          return (
+            <Card 
+              key={doc.id} 
+              onClick={() => handleSelectDocument(doc)}
+              className={`
+                border p-4 flex items-center justify-between gap-4 hover:border-zinc-800 transition-all hover:bg-zinc-900/10 group cursor-pointer
+                ${isSelected 
+                  ? 'border-indigo-500/50 bg-indigo-500/5 shadow-lg shadow-indigo-500/[0.02]' 
+                  : 'border-zinc-900/80 bg-zinc-950/40'
+                }
+              `}
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className={`h-10 w-10 rounded-lg border flex items-center justify-center shrink-0 transition-colors
+                  ${isSelected
+                    ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-400'
+                    : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                  }
+                `}>
+                  <FileIcon className="h-5 w-5 stroke-[1.8]" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h4 className={`text-xs font-semibold truncate pr-4 transition-colors
+                    ${isSelected ? 'text-indigo-400 font-bold' : 'text-zinc-100'}
+                  `}>
+                    {doc.title}
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-zinc-550">
+                    <span className="truncate max-w-[120px] sm:max-w-[180px] md:max-w-xs">{doc.original_filename}</span>
+                    <span className="h-1 w-1 rounded-full bg-zinc-800 shrink-0" />
+                    <span>{formatFileSize(doc.file_size)}</span>
+                    <span className="h-1 w-1 rounded-full bg-zinc-800 shrink-0" />
+                    <span className="flex items-center gap-1 shrink-0">
+                      <Calendar className="h-3 w-3 text-zinc-500" />
+                      {formatDate(doc.uploaded_at)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation(); // Avoid setting deleted paper as active document
+                  setDocToDelete(doc);
+                  setIsDeleteModalOpen(true);
+                }}
+                className={`p-2 rounded-lg border border-zinc-900 bg-zinc-950/40 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5 hover:border-rose-500/20 transition-all focus:outline-none
+                  ${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}
+                `}
+                title="Delete Document"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </Card>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col h-screen bg-black text-zinc-100 overflow-hidden font-sans">
@@ -484,8 +741,8 @@ function WorkspaceContent() {
           </div>
         </aside>
 
-        {/* Center Panel (Upload, Metadata & Documents list) */}
-        <main className="flex-1 flex flex-col overflow-y-auto bg-zinc-950 p-6 border-r border-zinc-900">
+        {/* Center Panel (Upload, Metadata & Documents list / PDF Viewer) */}
+        <main className="flex-1 flex flex-col overflow-y-auto bg-zinc-950 p-6 border-r border-zinc-900 font-sans">
           
           {/* Project Details Section */}
           <div className="mb-6 space-y-1">
@@ -497,215 +754,78 @@ function WorkspaceContent() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            
-            {/* Upload PDF Section (Span 1) */}
-            <div className="xl:col-span-1 space-y-4">
-              <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider pl-1">
-                Upload Scientific Paper
-              </h2>
-
-              <Card className="border-zinc-900 bg-zinc-950/40 p-5 space-y-4">
+          {selectedDocument ? (
+            /* Document Reader Mode Split Layout */
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              
+              {/* Left Column: Stacked upload zone & compact document listing (Span 1) */}
+              <div className="lg:col-span-1 space-y-6">
                 
-                {/* Drag and Drop Container */}
-                <div
-                  onDragOver={handleDragOver}
-                  onDrop={handleDrop}
-                  onClick={() => !isUploading && fileInputRef.current?.click()}
-                  className={`
-                    border border-dashed rounded-xl p-6 text-center cursor-pointer transition-all
-                    ${selectedFile 
-                      ? 'border-indigo-500/40 bg-indigo-500/5' 
-                      : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/10 hover:bg-zinc-900/20'
-                    }
-                    ${isUploading ? 'opacity-50 pointer-events-none' : ''}
-                  `}
-                >
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                    accept=".pdf"
-                    className="hidden"
-                    disabled={isUploading}
-                  />
-
-                  <UploadCloud className={`h-8 w-8 mx-auto mb-2.5 transition-colors ${selectedFile ? 'text-indigo-400' : 'text-zinc-500'}`} />
-                  
-                  {selectedFile ? (
-                    <div className="space-y-1">
-                      <span className="block text-xs font-semibold text-zinc-200 truncate max-w-[200px] mx-auto">
-                        {selectedFile.name}
-                      </span>
-                      <span className="block text-[10px] text-zinc-500">
-                        {formatFileSize(selectedFile.size)}
-                      </span>
-                    </div>
-                  ) : (
-                    <div>
-                      <span className="block text-xs font-semibold text-zinc-300">
-                        Select or drop PDF
-                      </span>
-                      <span className="block text-[9px] text-zinc-650 mt-1">
-                        Accepts PDFs up to 25 MB
-                      </span>
-                    </div>
-                  )}
+                {/* Compact Upload button/card */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider pl-1">
+                      Upload Paper
+                    </h2>
+                  </div>
+                  {renderUploadForm()}
                 </div>
 
-                {/* Upload Title Form */}
-                {selectedFile && (
-                  <form onSubmit={handleUploadSubmit} className="space-y-3.5 animate-in fade-in duration-200">
-                    <div className="space-y-1">
-                      <label htmlFor="upload-title" className="block text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">
-                        Document Title
-                      </label>
-                      <input
-                        id="upload-title"
-                        type="text"
-                        required
-                        disabled={isUploading}
-                        value={uploadTitle}
-                        onChange={(e) => setUploadTitle(e.target.value)}
-                        className="w-full text-xs bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-indigo-500 transition-all"
-                      />
-                    </div>
+                {/* Compact Document listing */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider pl-1">
+                      Indexed Papers ({documents.length})
+                    </h2>
+                  </div>
+                  {renderDocumentsList()}
+                </div>
 
-                    {/* Progress Bar */}
-                    {isUploading && uploadProgress > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="flex justify-between text-[9px] font-semibold text-zinc-500 uppercase">
-                          <span>Uploading File</span>
-                          <span>{uploadProgress}%</span>
-                        </div>
-                        <div className="h-1 bg-zinc-900 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-300 rounded-full"
-                            style={{ width: `${uploadProgress}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        fullWidth
-                        disabled={isUploading}
-                        onClick={() => {
-                          setSelectedFile(null);
-                          setUploadTitle('');
-                          if (fileInputRef.current) fileInputRef.current.value = '';
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        fullWidth
-                        disabled={isUploading || !uploadTitle.trim()}
-                      >
-                        {isUploading ? 'Uploading...' : 'Upload & Index'}
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </Card>
-            </div>
-
-            {/* Document List Section (Span 2) */}
-            <div className="xl:col-span-2 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider pl-1">
-                  Indexed Project Papers ({documents.length})
-                </h2>
               </div>
 
-              {loadingDocs ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((i) => (
-                    <Card key={i} className="border-zinc-900 bg-zinc-950/20 p-4 animate-pulse flex items-center justify-between">
-                      <div className="flex items-center gap-3 w-2/3">
-                        <div className="h-9 w-9 rounded bg-zinc-900" />
-                        <div className="space-y-2 flex-1">
-                          <div className="h-3.5 bg-zinc-900 rounded w-3/4" />
-                          <div className="h-2.5 bg-zinc-900/60 rounded w-1/2" />
-                        </div>
-                      </div>
-                      <div className="h-8 w-8 bg-zinc-900 rounded" />
-                    </Card>
-                  ))}
-                </div>
-              ) : documents.length === 0 ? (
-                /* Premium Empty State */
-                <Card className="border-zinc-900 bg-zinc-950/40 p-8 flex flex-col items-center justify-center text-center min-h-[260px]" glow>
-                  <div className="h-12 w-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-4">
-                    <FileText className="h-6 w-6" />
-                  </div>
-                  <h3 className="text-sm font-semibold text-white mb-1">No research papers uploaded</h3>
-                  <p className="text-xs text-zinc-500 max-w-sm mb-5 leading-relaxed">
-                    Upload your reference scientific papers to this project. We will index and parse them for context-cited Q&A.
-                  </p>
-                  <Button 
-                    type="button"
-                    variant="secondary" 
-                    size="sm" 
-                    className="flex items-center gap-2"
-                    onClick={() => !isUploading && fileInputRef.current?.click()}
-                  >
-                    <UploadCloud className="h-4 w-4" /> Upload First PDF
-                  </Button>
-                </Card>
-              ) : (
-                <div className="space-y-2.5">
-                  {documents.map((doc) => (
-                    <Card 
-                      key={doc.id} 
-                      className="border-zinc-900/80 bg-zinc-950/40 p-4 flex items-center justify-between gap-4 hover:border-zinc-800 transition-all hover:bg-zinc-900/10 group"
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="h-10 w-10 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-450 shrink-0">
-                          <FileIcon className="h-5 w-5 stroke-[1.8]" />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <h4 className="text-xs font-semibold text-zinc-100 truncate pr-4">
-                            {doc.title}
-                          </h4>
-                          <div className="flex items-center gap-2.5 text-[10px] text-zinc-500">
-                            <span className="truncate max-w-[150px] sm:max-w-[240px] md:max-w-xs">{doc.original_filename}</span>
-                            <span className="h-1 w-1 rounded-full bg-zinc-800 shrink-0" />
-                            <span>{formatFileSize(doc.file_size)}</span>
-                            <span className="h-1 w-1 rounded-full bg-zinc-800 shrink-0" />
-                            <span className="flex items-center gap-1 shrink-0">
-                              <Calendar className="h-3 w-3 text-zinc-600" />
-                              {formatDate(doc.uploaded_at)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
+              {/* Right Column: PDF Viewer Canvas (Span 2) */}
+              <div className="lg:col-span-2 h-[calc(100vh-12.5rem)] min-h-[550px] relative">
+                {loadingPdfUrl ? (
+                  <Card className="h-full border-zinc-900 bg-zinc-950/40 p-0 flex items-center justify-center animate-pulse">
+                    <div className="text-center space-y-3">
+                      <div className="h-8 w-8 rounded-full border-t-2 border-indigo-500 border-r-2 border-transparent animate-spin mx-auto" />
+                      <p className="text-[10px] font-bold text-zinc-550 uppercase tracking-widest animate-pulse">Generating view token...</p>
+                    </div>
+                  </Card>
+                ) : selectedPdfUrl ? (
+                  <PDFViewer url={selectedPdfUrl} title={selectedDocument.title} />
+                ) : (
+                  <Card className="h-full border-zinc-900 bg-zinc-950/40 p-0 flex items-center justify-center">
+                    <PDFError onRetry={() => handleSelectDocument(selectedDocument)} />
+                  </Card>
+                )}
+              </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDocToDelete(doc);
-                          setIsDeleteModalOpen(true);
-                        }}
-                        className="p-2 rounded-lg border border-zinc-900 bg-zinc-950/40 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/5 hover:border-rose-500/20 transition-all opacity-0 group-hover:opacity-100 focus:opacity-100 focus:outline-none"
-                        title="Delete Document"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </Card>
-                  ))}
-                </div>
-              )}
             </div>
+          ) : (
+            /* Default Dashboard Mode Layout */
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              
+              {/* Upload PDF Section (Span 1) */}
+              <div className="xl:col-span-1 space-y-4">
+                <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider pl-1">
+                  Upload Scientific Paper
+                </h2>
+                {renderUploadForm()}
+              </div>
 
-          </div>
+              {/* Document List Section (Span 2) */}
+              <div className="xl:col-span-2 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider pl-1">
+                    Indexed Project Papers ({documents.length})
+                  </h2>
+                </div>
+                {renderDocumentsList()}
+              </div>
+
+            </div>
+          )}
         </main>
 
         {/* Right Panel: AI Synthesis Canvas Placeholders */}

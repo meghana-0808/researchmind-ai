@@ -114,5 +114,20 @@ export const documentService = {
       // Log storage warning, but do not block client if DB delete succeeded.
       console.warn('Storage delete warning:', storageError);
     }
+  },
+
+  /**
+   * Generates a temporary signed URL to download or view a private document.
+   */
+  async getSignedUrl(storagePath: string): Promise<string> {
+    const { data, error } = await supabase.storage
+      .from('documents')
+      .createSignedUrl(storagePath, 3600);
+
+    if (error) {
+      console.error('Error generating signed URL:', error);
+      throw error;
+    }
+    return data?.signedUrl || '';
   }
 };
